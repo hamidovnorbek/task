@@ -7,7 +7,10 @@ endif
 GO     ?= go
 BINARY := bin/server
 
-DB_URL ?= postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=$(DB_SSLMODE)
+# Migrations run through the compose "migrate" service, reaching Postgres over
+# the compose network (db:5432). Portable across native Docker and Docker
+# Desktop; `docker compose run` starts db and waits for its healthcheck first.
+MIGRATE_DB_URL := postgres://$(DB_USER):$(DB_PASSWORD)@db:5432/$(DB_NAME)?sslmode=disable
 
 .PHONY: help run build test test-integration lint fmt tidy migrate-up migrate-down docker-up docker-down
 
@@ -36,13 +39,11 @@ fmt: ## Format all Go files
 tidy: ## Sync go.mod / go.sum
 	$(GO) mod tidy
 
-migrate-up: ## Apply all migrations (dockerized migrate CLI)
-	docker run --rm --network host -v $(CURDIR)/migrations:/migrations migrate/migrate \
-		-path=/migrations -database "$(DB_URL)" up
+migrate-up: ## Apply all migrations (via the compose migrate service)
+	docker compose run --rm migrate -path=/migrations -database "$(MIGRATE_DB_URL)" up
 
 migrate-down: ## Roll back the last migration
-	docker run --rm --network host -v $(CURDIR)/migrations:/migrations migrate/migrate \
-		-path=/migrations -database "$(DB_URL)" down 1
+	docker compose run --rm migrate -path=/migrations -database "$(MIGRATE_DB_URL)" down 1
 
 docker-up: ## Bring up the whole stack (db + migrations + app)
 	docker compose up --build
