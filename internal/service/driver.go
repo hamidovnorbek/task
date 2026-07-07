@@ -79,10 +79,23 @@ func (s *DriverService) Get(ctx context.Context, id uuid.UUID) (*models.Driver, 
 	return s.repo.GetByID(ctx, id)
 }
 
+// ListResult bundles a page of drivers with the effective paging used, so the
+// HTTP layer can build the response meta without re-deriving the clamp.
+type ListResult struct {
+	Drivers []models.Driver
+	Total   int
+	Page    int
+	Limit   int
+}
+
 // List normalises paging (defaults + clamp) then delegates to the repository.
-func (s *DriverService) List(ctx context.Context, f models.ListFilter) ([]models.Driver, int, error) {
+func (s *DriverService) List(ctx context.Context, f models.ListFilter) (ListResult, error) {
 	f.Page, f.Limit = normalisePaging(f.Page, f.Limit)
-	return s.repo.List(ctx, f)
+	drivers, total, err := s.repo.List(ctx, f)
+	if err != nil {
+		return ListResult{}, err
+	}
+	return ListResult{Drivers: drivers, Total: total, Page: f.Page, Limit: f.Limit}, nil
 }
 
 // Update applies a partial update.

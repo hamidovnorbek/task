@@ -12,12 +12,17 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hamidovnorbek/task/internal/api"
 	"github.com/hamidovnorbek/task/internal/config"
+	"github.com/hamidovnorbek/task/internal/repository"
+	"github.com/hamidovnorbek/task/internal/service"
 )
+
+// Compile-time guarantee that the concrete repository satisfies the interface
+// the service declares.
+var _ service.DriverRepository = (*repository.DriverRepository)(nil)
 
 func main() {
 	if err := run(); err != nil {
@@ -55,12 +60,14 @@ func run() error {
 	}
 	logger.Info("connected to database")
 
-	r := chi.NewRouter()
-	r.Get("/healthz", api.Health(pool))
+	repo := repository.NewDriverRepository(pool)
+	svc := service.NewDriverService(repo)
+	handlers := api.NewHandlers(svc)
+	router := api.NewRouter(handlers, api.Health(pool))
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.HTTPPort,
-		Handler:           r,
+		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

@@ -173,7 +173,7 @@ func TestList_NormalisesPaging(t *testing.T) {
 			fake := newFakeRepo()
 			svc := NewDriverService(fake)
 
-			_, _, err := svc.List(context.Background(), models.ListFilter{Page: tt.page, Limit: tt.limit})
+			_, err := svc.List(context.Background(), models.ListFilter{Page: tt.page, Limit: tt.limit})
 			if err != nil {
 				t.Fatalf("List() error: %v", err)
 			}
