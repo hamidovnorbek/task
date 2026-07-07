@@ -26,6 +26,10 @@ func NewRouter(d RouterDeps) http.Handler {
 		r.Handle("/metrics", d.Metrics)
 	}
 
+	// API docs: raw spec + interactive Swagger UI (embedded assets, offline).
+	r.Get("/openapi.yaml", SpecHandler())
+	r.Mount("/docs", DocsHandler("/docs/"))
+
 	r.Group(func(r chi.Router) {
 		r.Use(d.Middlewares...)
 

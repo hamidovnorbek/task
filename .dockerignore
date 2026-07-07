@@ -7,4 +7,3 @@ implementation-plan.md
 design-decisions.md
 .golangci.yml
 requests.http
-docs/

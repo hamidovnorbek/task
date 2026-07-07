@@ -49,6 +49,8 @@ Barcha yo'llar `/api/v1` prefiksi bilan. Xatolar yagona formatda:
 | `PATCH` | `/api/v1/drivers/{id}/status` | Statusni o'zgartirish |
 | `GET` | `/healthz` | Health check (DB bilan, 200 / 503) |
 | `GET` | `/metrics` | Prometheus metrikalar |
+| `GET` | `/docs` | Interaktiv Swagger UI |
+| `GET` | `/openapi.yaml` | Xom OpenAPI spetsifikatsiyasi |
 
 Misol:
 
@@ -59,8 +61,9 @@ curl -s -X POST localhost:8080/api/v1/drivers -H 'Content-Type: application/json
 curl -s 'localhost:8080/api/v1/drivers?status=active&search=Ali'
 ```
 
-To'liq misollar: [`requests.http`](./requests.http) · spetsifikatsiya:
-[`docs/openapi.yaml`](./docs/openapi.yaml).
+To'liq misollar: [`requests.http`](./requests.http). Servis ishlab turganda
+interaktiv **Swagger UI**: <http://localhost:8080/docs> (spec manbasi:
+[`docs/openapi.yaml`](./docs/openapi.yaml)).
 
 ## Loyiha strukturasi
 
