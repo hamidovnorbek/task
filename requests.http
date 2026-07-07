@@ -1,0 +1,60 @@
+# Driver Registry Service — example requests.
+# Use with the VS Code REST Client / JetBrains HTTP Client, or read them as curl.
+
+@base = http://localhost:8080
+
+### Health (also checks the DB)
+GET {{base}}/healthz
+
+### Prometheus metrics
+GET {{base}}/metrics
+
+### Create a driver
+POST {{base}}/api/v1/drivers
+Content-Type: application/json
+
+{
+  "full_name": "Ali Valiyev",
+  "phone": "+998901234567",
+  "license_number": "AB1234567",
+  "car_model": "Chevrolet Cobalt",
+  "car_plate": "01A123BC"
+}
+
+### Create idempotently (retry-safe): repeat this exact request -> same driver, 200
+POST {{base}}/api/v1/drivers
+Content-Type: application/json
+Idempotency-Key: signup-2026-07-07-0001
+
+{
+  "full_name": "Vali Aliyev",
+  "phone": "+998907654321",
+  "license_number": "CD7654321",
+  "car_model": "Chevrolet Malibu",
+  "car_plate": "01B456CD"
+}
+
+### List (pagination + status filter + search)
+GET {{base}}/api/v1/drivers?page=1&limit=20&status=active&search=Ali
+
+### Get one (replace the id)
+GET {{base}}/api/v1/drivers/00000000-0000-0000-0000-000000000000
+
+### Partial update (replace the id)
+PATCH {{base}}/api/v1/drivers/00000000-0000-0000-0000-000000000000
+Content-Type: application/json
+
+{
+  "car_model": "Chevrolet Malibu 2"
+}
+
+### Change status (replace the id)
+PATCH {{base}}/api/v1/drivers/00000000-0000-0000-0000-000000000000/status
+Content-Type: application/json
+
+{
+  "status": "blocked"
+}
+
+### Soft delete (replace the id)
+DELETE {{base}}/api/v1/drivers/00000000-0000-0000-0000-000000000000
