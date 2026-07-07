@@ -1,0 +1,251 @@
+openapi: 3.0.3
+info:
+  title: Driver Registry Service
+  version: "1.0.0"
+  description: >
+    REST API for registering and managing taxi drivers. Hand-written spec kept
+    in sync with the handlers.
+
+servers:
+  - url: http://localhost:8080
+    description: Local
+
+tags:
+  - name: drivers
+  - name: system
+
+paths:
+  /healthz:
+    get:
+      tags: [system]
+      summary: Liveness + database check
+      responses:
+        "200":
+          description: Service and database are healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+        "503":
+          description: Database is unreachable
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: unavailable }
+
+  /metrics:
+    get:
+      tags: [system]
+      summary: Prometheus metrics exposition
+      responses:
+        "200":
+          description: Metrics in Prometheus text format
+          content:
+            text/plain: {}
+
+  /api/v1/drivers:
+    post:
+      tags: [drivers]
+      summary: Create a driver
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDriverRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Driver" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+    get:
+      tags: [drivers]
+      summary: List drivers (pagination, filter, search)
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: status
+          in: query
+          schema: { type: string, enum: [active, inactive, blocked] }
+        - name: search
+          in: query
+          description: Partial match on full_name or phone
+          schema: { type: string }
+      responses:
+        "200":
+          description: A page of drivers
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListResponse" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /api/v1/drivers/{id}:
+    parameters:
+      - $ref: "#/components/parameters/DriverID"
+    get:
+      tags: [drivers]
+      summary: Get a driver by id
+      responses:
+        "200":
+          description: The driver
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Driver" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+    patch:
+      tags: [drivers]
+      summary: Partially update a driver
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateDriverRequest" }
+      responses:
+        "200":
+          description: The updated driver
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Driver" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [drivers]
+      summary: Soft-delete a driver
+      responses:
+        "204": { description: Deleted (no content) }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /api/v1/drivers/{id}/status:
+    parameters:
+      - $ref: "#/components/parameters/DriverID"
+    patch:
+      tags: [drivers]
+      summary: Change a driver's status
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateStatusRequest" }
+      responses:
+        "200":
+          description: The updated driver
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Driver" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+components:
+  parameters:
+    DriverID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  schemas:
+    Driver:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        full_name: { type: string, example: Ali Valiyev }
+        phone: { type: string, example: "+998901234567" }
+        license_number: { type: string, example: AB1234567 }
+        car_model: { type: string, example: Chevrolet Cobalt }
+        car_plate: { type: string, example: 01A123BC }
+        status: { type: string, enum: [active, inactive, blocked] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    CreateDriverRequest:
+      type: object
+      required: [full_name, phone, license_number, car_model, car_plate]
+      properties:
+        full_name: { type: string, minLength: 3, maxLength: 100 }
+        phone: { type: string, pattern: '^\+998\d{9}$' }
+        license_number: { type: string }
+        car_model: { type: string }
+        car_plate: { type: string }
+        status: { type: string, enum: [active, inactive, blocked], default: active }
+
+    UpdateDriverRequest:
+      type: object
+      minProperties: 1
+      properties:
+        full_name: { type: string, minLength: 3, maxLength: 100 }
+        phone: { type: string, pattern: '^\+998\d{9}$' }
+        license_number: { type: string }
+        car_model: { type: string }
+        car_plate: { type: string }
+
+    UpdateStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [active, inactive, blocked] }
+
+    ListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Driver" }
+        meta: { $ref: "#/components/schemas/Meta" }
+
+    Meta:
+      type: object
+      properties:
+        page: { type: integer, example: 1 }
+        limit: { type: integer, example: 20 }
+        total: { type: integer, example: 137 }
+
+    ErrorEnvelope:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, example: DRIVER_NOT_FOUND }
+            message: { type: string }
+
+  responses:
+    ValidationError:
+      description: Invalid request (validation, malformed body/id)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    NotFound:
+      description: Driver not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    Conflict:
+      description: Unique field conflict (phone / license / plate)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    Internal:
+      description: Internal server error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
