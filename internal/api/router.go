@@ -8,9 +8,10 @@ import (
 
 // NewRouter assembles the HTTP routing table. healthz is injected so the router
 // stays free of a database dependency and can be exercised directly in tests.
-// Cross-cutting middleware is attached by the caller (see WithMiddleware).
-func NewRouter(h *Handlers, healthz http.HandlerFunc) http.Handler {
+// Any middlewares are applied to every route in order.
+func NewRouter(h *Handlers, healthz http.HandlerFunc, middlewares ...func(http.Handler) http.Handler) http.Handler {
 	r := chi.NewRouter()
+	r.Use(middlewares...)
 
 	r.Get("/healthz", healthz)
 

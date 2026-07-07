@@ -63,7 +63,12 @@ func run() error {
 	repo := repository.NewDriverRepository(pool)
 	svc := service.NewDriverService(repo)
 	handlers := api.NewHandlers(svc)
-	router := api.NewRouter(handlers, api.Health(pool))
+
+	rateLimiter := api.NewRateLimiter(ctx, cfg.RateLimitRPS, cfg.RateLimitBurst)
+	router := api.NewRouter(handlers, api.Health(pool),
+		api.RequestLogger(logger), // outermost: logs every response, including 429s
+		rateLimiter.Middleware,
+	)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.HTTPPort,

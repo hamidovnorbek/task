@@ -16,6 +16,7 @@ const (
 	codeLicenseConflict = "LICENSE_ALREADY_EXISTS"
 	codePlateConflict   = "CAR_PLATE_ALREADY_EXISTS"
 	codeInternal        = "INTERNAL_ERROR"
+	codeRateLimited     = "RATE_LIMITED"
 )
 
 // errorEnvelope is the single error shape every failing endpoint returns.
