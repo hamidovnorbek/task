@@ -6,22 +6,37 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// NewRouter assembles the HTTP routing table. healthz is injected so the router
-// stays free of a database dependency and can be exercised directly in tests.
-// Any middlewares are applied to every route in order.
-func NewRouter(h *Handlers, healthz http.HandlerFunc, middlewares ...func(http.Handler) http.Handler) http.Handler {
+// RouterDeps collects everything NewRouter needs. Metrics may be nil (then
+// /metrics is not mounted); Middlewares are applied to the API routes only.
+type RouterDeps struct {
+	Handlers    *Handlers
+	Healthz     http.HandlerFunc
+	Metrics     http.Handler
+	Middlewares []func(http.Handler) http.Handler
+}
+
+// NewRouter assembles the HTTP routing table. The observability endpoints
+// (/healthz, /metrics) are deliberately mounted outside the app middleware, so
+// they are not rate-limited, request-logged, or counted as API traffic.
+func NewRouter(d RouterDeps) http.Handler {
 	r := chi.NewRouter()
-	r.Use(middlewares...)
 
-	r.Get("/healthz", healthz)
+	r.Get("/healthz", d.Healthz)
+	if d.Metrics != nil {
+		r.Handle("/metrics", d.Metrics)
+	}
 
-	// Explicit full paths keep the exact spec URLs (no trailing-slash surprises).
-	r.Post("/api/v1/drivers", h.CreateDriver)
-	r.Get("/api/v1/drivers", h.ListDrivers)
-	r.Get("/api/v1/drivers/{id}", h.GetDriver)
-	r.Patch("/api/v1/drivers/{id}", h.UpdateDriver)
-	r.Delete("/api/v1/drivers/{id}", h.DeleteDriver)
-	r.Patch("/api/v1/drivers/{id}/status", h.UpdateStatus)
+	r.Group(func(r chi.Router) {
+		r.Use(d.Middlewares...)
+
+		// Explicit full paths keep the exact spec URLs (no trailing-slash surprises).
+		r.Post("/api/v1/drivers", d.Handlers.CreateDriver)
+		r.Get("/api/v1/drivers", d.Handlers.ListDrivers)
+		r.Get("/api/v1/drivers/{id}", d.Handlers.GetDriver)
+		r.Patch("/api/v1/drivers/{id}", d.Handlers.UpdateDriver)
+		r.Delete("/api/v1/drivers/{id}", d.Handlers.DeleteDriver)
+		r.Patch("/api/v1/drivers/{id}/status", d.Handlers.UpdateStatus)
+	})
 
 	return r
 }

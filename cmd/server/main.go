@@ -64,11 +64,18 @@ func run() error {
 	svc := service.NewDriverService(repo)
 	handlers := api.NewHandlers(svc)
 
+	metrics := api.NewMetrics()
 	rateLimiter := api.NewRateLimiter(ctx, cfg.RateLimitRPS, cfg.RateLimitBurst)
-	router := api.NewRouter(handlers, api.Health(pool),
-		api.RequestLogger(logger), // outermost: logs every response, including 429s
-		rateLimiter.Middleware,
-	)
+	router := api.NewRouter(api.RouterDeps{
+		Handlers: handlers,
+		Healthz:  api.Health(pool),
+		Metrics:  metrics.Handler(),
+		Middlewares: []func(http.Handler) http.Handler{
+			api.RequestLogger(logger), // outermost: logs every response, including 429s
+			metrics.Middleware,        // records status, so 429s are counted too
+			rateLimiter.Middleware,
+		},
+	})
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.HTTPPort,

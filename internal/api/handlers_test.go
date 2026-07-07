@@ -84,7 +84,7 @@ func newTestRouter() (http.Handler, *apiFakeRepo) {
 	svc := service.NewDriverService(repo)
 	h := NewHandlers(svc)
 	stubHealth := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
-	return NewRouter(h, stubHealth), repo
+	return NewRouter(RouterDeps{Handlers: h, Healthz: stubHealth}), repo
 }
 
 func doJSON(t *testing.T, router http.Handler, method, path, body string) *httptest.ResponseRecorder {
