@@ -51,6 +51,15 @@ paths:
     post:
       tags: [drivers]
       summary: Create a driver
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: >
+            Optional. A retry with the same key returns the originally created
+            driver (200, header Idempotent-Replayed: true) instead of creating a
+            duplicate. The same key with a different body yields 409.
+          schema: { type: string }
       requestBody:
         required: true
         content:
@@ -60,6 +69,11 @@ paths:
       responses:
         "201":
           description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Driver" }
+        "200":
+          description: Idempotent replay of an earlier create
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Driver" }

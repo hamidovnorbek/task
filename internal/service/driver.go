@@ -17,6 +17,7 @@ import (
 // concrete *repository.DriverRepository satisfies it structurally.
 type DriverRepository interface {
 	Create(ctx context.Context, d *models.Driver) error
+	CreateIdempotent(ctx context.Context, key, fingerprint string, d *models.Driver) (*models.Driver, bool, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*models.Driver, error)
 	List(ctx context.Context, f models.ListFilter) ([]models.Driver, int, error)
 	Update(ctx context.Context, id uuid.UUID, u models.DriverUpdate) (*models.Driver, error)
@@ -54,12 +55,25 @@ type CreateInput struct {
 
 // Create generates the id, applies the default status and persists the driver.
 func (s *DriverService) Create(ctx context.Context, in CreateInput) (*models.Driver, error) {
+	d := buildDriver(in)
+	if err := s.repo.Create(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// CreateIdempotent creates a driver under an idempotency key, returning the
+// driver and whether the call replayed an earlier create for the same key.
+func (s *DriverService) CreateIdempotent(ctx context.Context, in CreateInput, key, fingerprint string) (*models.Driver, bool, error) {
+	return s.repo.CreateIdempotent(ctx, key, fingerprint, buildDriver(in))
+}
+
+func buildDriver(in CreateInput) *models.Driver {
 	status := in.Status
 	if status == "" {
 		status = models.StatusActive
 	}
-
-	d := &models.Driver{
+	return &models.Driver{
 		ID:            uuid.New(),
 		FullName:      in.FullName,
 		Phone:         in.Phone,
@@ -68,10 +82,6 @@ func (s *DriverService) Create(ctx context.Context, in CreateInput) (*models.Dri
 		CarPlate:      in.CarPlate,
 		Status:        status,
 	}
-	if err := s.repo.Create(ctx, d); err != nil {
-		return nil, err
-	}
-	return d, nil
 }
 
 // Get returns a single active driver.

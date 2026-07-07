@@ -17,12 +17,36 @@ import (
 
 // apiFakeRepo is an in-memory repository used to drive the real service and
 // router through httptest — no database involved.
+type apiIdemRecord struct {
+	driverID    uuid.UUID
+	fingerprint string
+}
+
 type apiFakeRepo struct {
 	byID map[uuid.UUID]*models.Driver
+	idem map[string]apiIdemRecord
 }
 
 func newAPIFakeRepo() *apiFakeRepo {
-	return &apiFakeRepo{byID: make(map[uuid.UUID]*models.Driver)}
+	return &apiFakeRepo{
+		byID: make(map[uuid.UUID]*models.Driver),
+		idem: make(map[string]apiIdemRecord),
+	}
+}
+
+func (f *apiFakeRepo) CreateIdempotent(ctx context.Context, key, fingerprint string, d *models.Driver) (*models.Driver, bool, error) {
+	if rec, ok := f.idem[key]; ok {
+		if rec.fingerprint != fingerprint {
+			return nil, false, models.ErrIdempotencyKeyConflict
+		}
+		cp := *f.byID[rec.driverID]
+		return &cp, true, nil
+	}
+	if err := f.Create(ctx, d); err != nil {
+		return nil, false, err
+	}
+	f.idem[key] = apiIdemRecord{driverID: d.ID, fingerprint: fingerprint}
+	return d, false, nil
 }
 
 func (f *apiFakeRepo) Create(_ context.Context, d *models.Driver) error {
@@ -246,5 +270,52 @@ func TestListDrivers_BadLimit(t *testing.T) {
 	rec := doJSON(t, router, http.MethodGet, "/api/v1/drivers?limit=abc", "")
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400 for non-numeric limit", rec.Code)
+	}
+}
+
+func TestCreateDriver_Idempotency(t *testing.T) {
+	router, _ := newTestRouter()
+	const key = "req-2026-07-07-0001"
+
+	post := func(body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/drivers", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Idempotency-Key", key)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, r)
+		return rec
+	}
+
+	// First call creates the driver.
+	first := post(validBody)
+	if first.Code != http.StatusCreated {
+		t.Fatalf("first call status = %d, want 201", first.Code)
+	}
+	var d1 models.Driver
+	_ = json.Unmarshal(first.Body.Bytes(), &d1)
+
+	// Retry with the same key and body: replayed, same driver, 200.
+	second := post(validBody)
+	if second.Code != http.StatusOK {
+		t.Fatalf("replay status = %d, want 200", second.Code)
+	}
+	if second.Header().Get("Idempotent-Replayed") != "true" {
+		t.Error("replay missing Idempotent-Replayed header")
+	}
+	var d2 models.Driver
+	_ = json.Unmarshal(second.Body.Bytes(), &d2)
+	if d1.ID != d2.ID {
+		t.Errorf("replay returned a different driver: %s vs %s", d1.ID, d2.ID)
+	}
+
+	// Same key, different body: conflict.
+	third := post(`{"full_name":"Other Person","phone":"+998911112233","license_number":"ZZ9","car_model":"Spark","car_plate":"99Z999ZZ"}`)
+	if third.Code != http.StatusConflict {
+		t.Fatalf("mismatched body status = %d, want 409", third.Code)
+	}
+	var env errorEnvelope
+	_ = json.Unmarshal(third.Body.Bytes(), &env)
+	if env.Error.Code != codeIdempotency {
+		t.Errorf("error code = %q, want %q", env.Error.Code, codeIdempotency)
 	}
 }

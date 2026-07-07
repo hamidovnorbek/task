@@ -13,13 +13,22 @@ import (
 
 // fakeRepo is a hand-written in-memory implementation of DriverRepository. No
 // mocking framework: every line is explicit and easy to reason about.
+type idemRecord struct {
+	driverID    uuid.UUID
+	fingerprint string
+}
+
 type fakeRepo struct {
 	byID       map[uuid.UUID]*models.Driver
+	idem       map[string]idemRecord
 	lastFilter models.ListFilter
 }
 
 func newFakeRepo() *fakeRepo {
-	return &fakeRepo{byID: make(map[uuid.UUID]*models.Driver)}
+	return &fakeRepo{
+		byID: make(map[uuid.UUID]*models.Driver),
+		idem: make(map[string]idemRecord),
+	}
 }
 
 // compile-time check that the fake satisfies the interface.
@@ -41,6 +50,21 @@ func (f *fakeRepo) Create(_ context.Context, d *models.Driver) error {
 	cp := *d
 	f.byID[d.ID] = &cp
 	return nil
+}
+
+func (f *fakeRepo) CreateIdempotent(ctx context.Context, key, fingerprint string, d *models.Driver) (*models.Driver, bool, error) {
+	if rec, ok := f.idem[key]; ok {
+		if rec.fingerprint != fingerprint {
+			return nil, false, models.ErrIdempotencyKeyConflict
+		}
+		cp := *f.byID[rec.driverID]
+		return &cp, true, nil
+	}
+	if err := f.Create(ctx, d); err != nil {
+		return nil, false, err
+	}
+	f.idem[key] = idemRecord{driverID: d.ID, fingerprint: fingerprint}
+	return d, false, nil
 }
 
 func (f *fakeRepo) GetByID(_ context.Context, id uuid.UUID) (*models.Driver, error) {

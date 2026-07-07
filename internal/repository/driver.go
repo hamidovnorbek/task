@@ -21,6 +21,12 @@ import (
 // scanDriver, so a schema change is a one-line edit.
 const driverColumns = `id, full_name, phone, license_number, car_model, car_plate, status, created_at, updated_at, deleted_at`
 
+// insertDriverSQL is shared by Create and CreateIdempotent.
+const insertDriverSQL = `
+	INSERT INTO drivers (id, full_name, phone, license_number, car_model, car_plate, status)
+	VALUES ($1, $2, $3, $4, $5, $6, $7)
+	RETURNING created_at, updated_at`
+
 // DriverRepository runs driver queries against a pgx connection pool.
 type DriverRepository struct {
 	pool *pgxpool.Pool
@@ -51,17 +57,80 @@ func scanDriver(row rowScanner) (*models.Driver, error) {
 // Create inserts a fully-formed driver. created_at/updated_at come back from the
 // database. A unique violation is mapped to the matching conflict sentinel.
 func (r *DriverRepository) Create(ctx context.Context, d *models.Driver) error {
-	const q = `
-		INSERT INTO drivers (id, full_name, phone, license_number, car_model, car_plate, status)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		RETURNING created_at, updated_at`
-	err := r.pool.QueryRow(ctx, q,
+	err := r.pool.QueryRow(ctx, insertDriverSQL,
 		d.ID, d.FullName, d.Phone, d.LicenseNumber, d.CarModel, d.CarPlate, d.Status,
 	).Scan(&d.CreatedAt, &d.UpdatedAt)
 	if err != nil {
 		return mapConflict(err)
 	}
 	return nil
+}
+
+// CreateIdempotent creates a driver under an idempotency key and reports
+// whether the call replayed an earlier create. The key row is inserted first,
+// inside a transaction; its primary key serialises concurrent retries. On a
+// repeated key it replays the original driver (matching fingerprint) or returns
+// ErrIdempotencyKeyConflict (same key, different body).
+func (r *DriverRepository) CreateIdempotent(ctx context.Context, key, fingerprint string, d *models.Driver) (*models.Driver, bool, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }() // no-op after a successful Commit
+
+	// Reserve the key first. A duplicate here means another request already
+	// owns it — by the time we see 23505 that request has committed, so we can
+	// safely read its result from the pool.
+	_, err = tx.Exec(ctx,
+		`INSERT INTO idempotency_keys (key, driver_id, request_fingerprint) VALUES ($1, $2, $3)`,
+		key, d.ID, fingerprint)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			_ = tx.Rollback(ctx)
+			return r.replayIdempotent(ctx, key, fingerprint)
+		}
+		return nil, false, err
+	}
+
+	// Key reserved: create the driver in the same transaction.
+	err = tx.QueryRow(ctx, insertDriverSQL,
+		d.ID, d.FullName, d.Phone, d.LicenseNumber, d.CarModel, d.CarPlate, d.Status,
+	).Scan(&d.CreatedAt, &d.UpdatedAt)
+	if err != nil {
+		return nil, false, mapConflict(err) // rollback drops the reserved key too
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, false, err
+	}
+	return d, false, nil
+}
+
+// replayIdempotent returns the driver originally created for key, using the
+// pool (the reserving transaction has already committed). deleted_at is ignored
+// so a replay is faithful even if the driver was later soft-deleted.
+func (r *DriverRepository) replayIdempotent(ctx context.Context, key, fingerprint string) (*models.Driver, bool, error) {
+	var (
+		driverID uuid.UUID
+		storedFP string
+	)
+	err := r.pool.QueryRow(ctx,
+		`SELECT driver_id, request_fingerprint FROM idempotency_keys WHERE key = $1`, key).
+		Scan(&driverID, &storedFP)
+	if err != nil {
+		return nil, false, err
+	}
+	if storedFP != fingerprint {
+		return nil, false, models.ErrIdempotencyKeyConflict
+	}
+
+	d, err := scanDriver(r.pool.QueryRow(ctx,
+		`SELECT `+driverColumns+` FROM drivers WHERE id = $1`, driverID))
+	if err != nil {
+		return nil, false, err
+	}
+	return d, true, nil
 }
 
 // GetByID returns the active (non-deleted) driver with the given id.

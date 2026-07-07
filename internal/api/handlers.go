@@ -1,10 +1,15 @@
 package api
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -12,6 +17,9 @@ import (
 	"github.com/hamidovnorbek/task/internal/models"
 	"github.com/hamidovnorbek/task/internal/service"
 )
+
+// maxBodyBytes caps request bodies to guard against oversized payloads.
+const maxBodyBytes = 1 << 20 // 1 MiB
 
 // Handlers holds the dependencies for the driver HTTP endpoints.
 type Handlers struct {
@@ -23,10 +31,19 @@ func NewHandlers(svc *service.DriverService) *Handlers {
 	return &Handlers{svc: svc}
 }
 
-// CreateDriver handles POST /api/v1/drivers.
+// CreateDriver handles POST /api/v1/drivers. When an Idempotency-Key header is
+// present, a retry with the same key returns the originally created driver
+// (200) instead of creating a duplicate; the same key with a different body is
+// a 409.
 func (h *Handlers) CreateDriver(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, codeValidation, "could not read request body")
+		return
+	}
+
 	var req CreateDriverRequest
-	if err := decodeJSON(r, &req); err != nil {
+	if err := decodeJSONStrict(body, &req); err != nil {
 		writeError(w, http.StatusBadRequest, codeValidation, "invalid request body: "+err.Error())
 		return
 	}
@@ -35,14 +52,31 @@ func (h *Handlers) CreateDriver(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	driver, err := h.svc.Create(r.Context(), service.CreateInput{
+	input := service.CreateInput{
 		FullName:      req.FullName,
 		Phone:         req.Phone,
 		LicenseNumber: req.LicenseNumber,
 		CarModel:      req.CarModel,
 		CarPlate:      req.CarPlate,
 		Status:        models.Status(req.Status),
-	})
+	}
+
+	if key := strings.TrimSpace(r.Header.Get("Idempotency-Key")); key != "" {
+		driver, replayed, err := h.svc.CreateIdempotent(r.Context(), input, key, fingerprint(body))
+		if err != nil {
+			writeServiceError(w, r, err)
+			return
+		}
+		if replayed {
+			w.Header().Set("Idempotent-Replayed", "true")
+			writeJSON(w, http.StatusOK, driver)
+			return
+		}
+		writeJSON(w, http.StatusCreated, driver)
+		return
+	}
+
+	driver, err := h.svc.Create(r.Context(), input)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
@@ -189,9 +223,24 @@ type listMeta struct {
 // decodeJSON strictly decodes the request body, rejecting unknown fields so
 // typos and stray keys surface as a clear 400 instead of being silently ignored.
 func decodeJSON(r *http.Request, dst any) error {
-	dec := json.NewDecoder(r.Body)
+	dec := json.NewDecoder(io.LimitReader(r.Body, maxBodyBytes))
 	dec.DisallowUnknownFields()
 	return dec.Decode(dst)
+}
+
+// decodeJSONStrict is decodeJSON over an already-read byte slice, used where the
+// raw bytes are also needed (idempotency fingerprint).
+func decodeJSONStrict(body []byte, dst any) error {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	return dec.Decode(dst)
+}
+
+// fingerprint hashes the raw request body so a repeated idempotency key can be
+// checked against the exact payload it was first used with.
+func fingerprint(body []byte) string {
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
 }
 
 func parseID(r *http.Request) (uuid.UUID, error) {

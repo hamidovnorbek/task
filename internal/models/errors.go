@@ -15,4 +15,8 @@ var (
 	ErrPhoneExists   = errors.New("phone already exists")
 	ErrLicenseExists = errors.New("license number already exists")
 	ErrPlateExists   = errors.New("car plate already exists")
+
+	// ErrIdempotencyKeyConflict means an Idempotency-Key was reused with a
+	// different request body than the one it originally created.
+	ErrIdempotencyKeyConflict = errors.New("idempotency key reused with a different request")
 )

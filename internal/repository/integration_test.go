@@ -233,6 +233,59 @@ func TestIntegration_ConflictMapping(t *testing.T) {
 	}
 }
 
+func TestIntegration_Idempotency(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	if _, err := testPool.Exec(context.Background(), "TRUNCATE drivers, idempotency_keys"); err != nil {
+		t.Fatalf("truncate: %v", err)
+	}
+	ctx := context.Background()
+	repo := NewDriverRepository(testPool)
+
+	const key = "order-42"
+	fp := "fingerprint-A"
+
+	first := newDriver("+998905550001", "LIC-IDEM", "01A555AA")
+	got, replayed, err := repo.CreateIdempotent(ctx, key, fp, first)
+	if err != nil || replayed {
+		t.Fatalf("first CreateIdempotent = (replayed %v, err %v), want (false, nil)", replayed, err)
+	}
+	originalID := got.ID
+
+	// Same key + fingerprint, even with a different candidate driver: replay the
+	// original, do not create a second row.
+	retry := newDriver("+998905550001", "LIC-IDEM", "01A555AA")
+	got, replayed, err = repo.CreateIdempotent(ctx, key, fp, retry)
+	if err != nil {
+		t.Fatalf("replay error: %v", err)
+	}
+	if !replayed || got.ID != originalID {
+		t.Fatalf("replay = (replayed %v, id %s), want (true, %s)", replayed, got.ID, originalID)
+	}
+	if _, total, _ := repo.List(ctx, models.ListFilter{Page: 1, Limit: 20}); total != 1 {
+		t.Errorf("total = %d, want 1 (no duplicate created)", total)
+	}
+
+	// Same key, different fingerprint: conflict.
+	if _, _, err := repo.CreateIdempotent(ctx, key, "fingerprint-B", newDriver("+998905550009", "LIC-X", "01A555XX")); !errors.Is(err, models.ErrIdempotencyKeyConflict) {
+		t.Fatalf("mismatched fingerprint = %v, want ErrIdempotencyKeyConflict", err)
+	}
+
+	// A fresh key whose driver violates a unique constraint fails and rolls the
+	// key back (so it is not persisted).
+	if _, _, err := repo.CreateIdempotent(ctx, "order-99", "fp", newDriver("+998905550001", "LIC-DUP", "01A999ZZ")); !errors.Is(err, models.ErrPhoneExists) {
+		t.Fatalf("duplicate phone under new key = %v, want ErrPhoneExists", err)
+	}
+	var count int
+	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM idempotency_keys WHERE key = 'order-99'").Scan(&count); err != nil {
+		t.Fatalf("count keys: %v", err)
+	}
+	if count != 0 {
+		t.Errorf("rolled-back key was persisted (count=%d)", count)
+	}
+}
+
 func TestIntegration_ListFilterAndSearch(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test")

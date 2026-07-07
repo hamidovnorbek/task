@@ -17,6 +17,7 @@ const (
 	codePlateConflict   = "CAR_PLATE_ALREADY_EXISTS"
 	codeInternal        = "INTERNAL_ERROR"
 	codeRateLimited     = "RATE_LIMITED"
+	codeIdempotency     = "IDEMPOTENCY_KEY_CONFLICT"
 )
 
 // errorEnvelope is the single error shape every failing endpoint returns.
@@ -46,6 +47,8 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusConflict, codeLicenseConflict, err.Error())
 	case errors.Is(err, models.ErrPlateExists):
 		writeError(w, http.StatusConflict, codePlateConflict, err.Error())
+	case errors.Is(err, models.ErrIdempotencyKeyConflict):
+		writeError(w, http.StatusConflict, codeIdempotency, err.Error())
 	default:
 		slog.ErrorContext(r.Context(), "unhandled internal error",
 			"error", err, "method", r.Method, "path", r.URL.Path)
