@@ -1,0 +1,25 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+# "standard" already enables errcheck, govet, ineffassign, staticcheck, unused.
+# A few extras that catch real bugs without much noise.
+linters:
+  default: standard
+  enable:
+    - bodyclose    # unclosed HTTP/DB response bodies
+    - errorlint    # correct error wrapping / comparison
+    - gocritic     # assorted correctness & style checks
+    - misspell     # typos in comments/strings
+    - unconvert    # redundant type conversions
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

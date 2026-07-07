@@ -1,0 +1,22 @@
+# Compiled binaries
+/bin/
+/server
+*.exe
+*.out
+
+# Local environment (never commit real secrets)
+.env
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Test / coverage artifacts
+coverage.out
+coverage.html
+
+# Personal working notes — not part of the deliverable
+implementation-plan.md
+design-decisions.md
