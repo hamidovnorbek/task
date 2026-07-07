@@ -294,12 +294,12 @@ func TestIntegration_ListFilterAndSearch(t *testing.T) {
 	ctx := context.Background()
 	repo := NewDriverRepository(testPool)
 
-	ali := newDriver("+998901000001", "LIC-1", "01A001AA")
-	ali.FullName = "Ali Valiyev"
-	vali := newDriver("+998902000002", "LIC-2", "01A002BB")
-	vali.FullName = "Vali Aliyev"
-	vali.Status = models.StatusInactive
-	for _, d := range []*models.Driver{ali, vali} {
+	jasur := newDriver("+998901000001", "LIC-1", "01A001AA")
+	jasur.FullName = "Jasur Karimov"
+	bekzod := newDriver("+998902000002", "LIC-2", "01A002BB")
+	bekzod.FullName = "Bekzod Rahimov"
+	bekzod.Status = models.StatusInactive
+	for _, d := range []*models.Driver{jasur, bekzod} {
 		if err := repo.Create(ctx, d); err != nil {
 			t.Fatalf("seed create: %v", err)
 		}
@@ -310,12 +310,12 @@ func TestIntegration_ListFilterAndSearch(t *testing.T) {
 		t.Fatalf("status filter total = %d (err %v), want 1", total, err)
 	}
 
-	got, total, err := repo.List(ctx, models.ListFilter{Page: 1, Limit: 20, Search: "Vali"})
+	got, total, err := repo.List(ctx, models.ListFilter{Page: 1, Limit: 20, Search: "karimov"})
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
-	if total != 1 || got[0].FullName != "Vali Aliyev" {
-		t.Errorf("search 'Vali' returned total=%d %+v", total, got)
+	if total != 1 || got[0].FullName != "Jasur Karimov" {
+		t.Errorf("case-insensitive search 'karimov' returned total=%d %+v", total, got)
 	}
 
 	// Search also matches a phone fragment.
