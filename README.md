@@ -82,6 +82,24 @@ Uch qatlam: `handler → service → repository`. Yagona interfeys —
 `DriverRepository` — service paketida (iste'molchi tomonida) e'lon qilinadi, shuning
 uchun service DB'siz, qo'lda yozilgan in-memory fake bilan test qilinadi.
 
+## Bajarilgan qismlar
+
+**Majburiy (§3):** REST CRUD, PostgreSQL + pgx (xom SQL), migratsiyalar, env-config,
+Docker Compose, strukturali log, graceful shutdown, context uzatish, testlar
+(unit + httptest + table-driven), README — ✅ hammasi.
+
+**Bonus (§3, ixtiyoriy — 7/7):**
+
+- ✅ testcontainers integratsion testlar
+- ✅ Makefile (run / test / lint / migrate)
+- ✅ golangci-lint — 0 issues
+- ✅ Rate limiting middleware (IP bo'yicha)
+- ✅ OpenAPI/Swagger — spec + **jonli Swagger UI** (`/docs`)
+- ✅ Prometheus metrikalar (`/metrics`)
+- ✅ Soft delete + o'chirilganlarni filtrdan chiqarish
+
+**Challenge (§3.1):** ✅ Idempotency-Key — pastda "Mening g'oyam" bo'limi.
+
 ## Qarorlar va trade-off'lar
 
 - **Soft delete + partial unique index.** `deleted_at` bilan o'chiraman; `phone`/
@@ -107,7 +125,3 @@ haydovchi yaratilmaydi** — birinchi natija qaytadi (`200`); boshqa body bilan 
 uning PRIMARY KEY'i bir vaqtdagi retry'larni serializatsiya qiladi. Real taksi
 tizimida yomon tarmoqdagi retry'lar uchun bu — Stripe uslubidagi production yechim.
 Kelajakda: kalitlarga TTL/tozalash va boshqa mutatsion endpointlarga yoyish.
-
-## Sarflangan taxminiy vaqt
-
-~10–12 soat (majburiy qism + barcha 7 bonus + idempotency g'oyasi).
