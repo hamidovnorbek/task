@@ -16,37 +16,74 @@ bajaradi, ma'lumotlarni PostgreSQL'da saqlaydi.
 
 ## Ishga tushirish
 
-Talab: **Docker** va **Docker Compose**. Boshqa hech narsa shart emas.
+### Talablar
+- **Servisni ishga tushirish uchun:** faqat **Docker** + **Docker Compose (v2)**.
+  Go ham, Postgres ham o'rnatish shart emas.
+- **Kod bilan ishlash/test uchun (ixtiyoriy):** Go 1.22+, lint uchun `golangci-lint`.
+
+### Noldan, 2 qadam
 
 ```bash
-cp .env.example .env      # namuna qiymatlar yetarli, o'zgartirish shart emas
-docker compose up --build
+cp .env.example .env        # 1) config — namuna qiymatlar shundoq ishlaydi
+docker compose up --build   # 2) db + migratsiya + app ni ko'taradi
 ```
 
-Bitta buyruq uch narsani ketma-ket ko'taradi:
+> `.env` nusxasi **majburiy** — Compose o'zgaruvchilarni aynan shu fayldan o'qiydi.
+> Birinchi marta ~40–60 soniya ketadi (image yuklash + Go build).
 
-1. **postgres** — `pg_isready` healthcheck bilan;
-2. **migrate** — DB sog'lom bo'lgach migratsiyalarni qo'llaydi va chiqib ketadi;
-3. **app** — migratsiya muvaffaqiyatli tugagachgina ishga tushadi.
+Bitta buyruq uch narsani **to'g'ri tartibda** ko'taradi: `postgres` (`pg_isready`
+healthcheck) → `migrate` (migratsiyalarni qo'llab chiqib ketadi) → `app` (faqat
+migratsiya muvaffaqiyatli tugagach). Tayyor bo'lganda log shunday tugaydi:
 
-Servis `http://localhost:8080` da. Tekshirish:
+```
+migrate-1  | 1/u create_drivers ...
+migrate-1  | 2/u create_idempotency_keys ...
+app-1      | {"msg":"connected to database"}
+app-1      | {"msg":"http server listening","port":"8080"}
+```
+
+Servis `http://localhost:8080` da. **Boshqa terminalda** tekshiring:
 
 ```bash
 curl -s localhost:8080/healthz
 # {"status":"ok"}
 ```
 
-Tozalash: `docker compose down -v` (volume bilan).
+### Kundalik buyruqlar
 
-### Lokal ishlab chiqish (Docker'siz app)
+```bash
+docker compose up --build -d   # fon rejimida (terminalni band qilmaydi)
+docker compose logs -f app     # app loglarini kuzatish
+docker compose down            # to'xtatish
+docker compose down -v         # to'xtatish + ma'lumotlarni butunlay o'chirish
+```
+
+Foreground (`-d`siz) ishlatilsa, **Ctrl+C** graceful shutdown'ni ishga tushiradi
+(joriy so'rovlar tugatilib, DB pool yopiladi).
+
+### Muammolar (troubleshooting)
+
+- **`port is already allocated` — 5432.** Hostda allaqachon Postgres bor. `.env`
+  dagi `DB_PORT` ni boshqa qiymatga o'zgartiring (masalan `5544`) va qayta `docker
+  compose up`. App baribir compose ichidan ulanadi — bu faqat host tomon porti.
+- **`port is already allocated` — 8080.** `.env` dagi `HTTP_PORT` ni o'zgartiring
+  (masalan `8081`), so'ng `curl localhost:8081/...`.
+- **Kodni o'zgartirdim, lekin eski xatti-harakat.** `docker compose up --build`
+  bilan qayta quring (image kesh'lanadi).
+- **Toza boshlash.** `docker compose down -v` — volume bilan o'chiradi; keyingi
+  `up` migratsiyani noldan qo'llaydi.
+
+### Lokal ishlab chiqish (Go bilan)
+
+Talab: Go 1.22+ (lint uchun `golangci-lint`).
 
 ```bash
 make help              # barcha target'lar
 make test              # unit testlar (Docker kerak emas)
 make test-integration  # + testcontainers integration testlar (Docker kerak)
 make lint              # golangci-lint
-make migrate-up        # migratsiyalarni qo'lda qo'llash (dockerized migrate)
-make run               # serverni lokal ishga tushirish (.env kerak)
+make migrate-up        # migratsiyalarni qo'lda qo'llash (compose migrate servisi)
+make run               # serverni lokal ishga tushirish (.env + ishlaydigan Postgres kerak)
 ```
 
 ## API
@@ -73,8 +110,10 @@ To'liq misollar: [`requests.http`](./requests.http). Spetsifikatsiya:
 
 ### Curl misollari
 
+> Quyidagi `<id>` — **yaratish javobidagi haqiqiy UUID** bilan almashtiriladi.
+
 ```bash
-# Yaratish
+# Yaratish (javobda "id" qaytadi — uni nusxalab oling)
 curl -s -X POST localhost:8080/api/v1/drivers \
   -H 'Content-Type: application/json' \
   -d '{"full_name":"Ali Valiyev","phone":"+998901234567","license_number":"AB1234567","car_model":"Cobalt","car_plate":"01A123BC"}'
@@ -169,7 +208,7 @@ kalit **boshqa body** bilan kelsa — bu mijoz xatosi, `409`
 
 **Nega foydali.** Real taksi tizimida mobil ilova yoki tashqi servis yomon
 tarmoqda ishlaydi: so'rov yuborilib, javob yo'qolsa, mijoz qayta uradi. Idempotency
-kalitisiz bu **ikkита bir xil haydovchi** (yoki telefon konflikti bilan 409)
+kalitisiz bu **ikkita bir xil haydovchi** (yoki telefon konflikti bilan 409)
 degani. Bu — to'lov tizimlaridagi (Stripe) standart, ishonchli yaratish uchun
 production-darajali yechim.
 
